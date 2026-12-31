@@ -23,6 +23,8 @@ Fiel ao algoritmo do spec (seção 6) e do plano (Tarefa 6):
 
 from __future__ import annotations
 
+import math
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
@@ -31,6 +33,8 @@ from shapely.geometry import LineString, mapping
 from app.schemas.rota import Aviso, Passo, RotaOut
 from app.services import cache_rota
 from app.services.barreira_geom import (
+    PROJ_4326_31983,
+    PROJ_31983_4326,
     barreiras_no_corredor,
     corredor,
     hash_barreiras,
@@ -59,6 +63,9 @@ _MENSAGEM_MOTOR_FALLBACK = (
     "O serviço de rotas principal não respondeu com uma rota; usamos o roteamento de "
     "reserva, que não mede a inclinação. Confira cada passo."
 )
+
+# deslocamento testado quando o ponto pedido cai numa calçada isolada da malha do ORS
+_DESLOCAMENTO_M = 25.0
 
 # tipos de instrução do ORS (GraphHopper/ORS `step.type`) que viram virada à
 # esquerda/direita; os demais (reto, entra/sai de rotatória, chegada,
@@ -116,13 +123,60 @@ def _coords(entrada: RotaIn) -> list[tuple[float, float]]:
 
 
 def _restricoes(nivel: int | str, perfil: PerfilAcessibilidade) -> dict[str, Any]:
+    """'any' significa sem limite: o campo é omitido, porque o ORS rejeita o texto
+    'any' com 400 (código 2002)."""
+    limites = {"maximum_incline": nivel, "maximum_sloped_kerb": perfil.guia_max_m}
     return {
-        "maximum_incline": nivel,
-        "maximum_sloped_kerb": perfil.guia_max_m,
+        **{campo: valor for campo, valor in limites.items() if valor != "any"},
         "minimum_width": perfil.largura_min_m,
         "surface_type": "cobblestone:flattened",
         "smoothness_type": "good",
     }
+
+
+def _deslocar(ponto: tuple[float, float], dx_m: float, dy_m: float) -> tuple[float, float]:
+    x, y = PROJ_4326_31983.transform(*ponto)
+    return PROJ_31983_4326.transform(x + dx_m, y + dy_m)
+
+
+def _distancia_pontos_m(a: tuple[float, float], b: tuple[float, float]) -> float:
+    return math.dist(PROJ_4326_31983.transform(*a), PROJ_4326_31983.transform(*b))
+
+
+def _coords_alcancaveis(
+    cliente: OrsClient, coords: list[tuple[float, float]], perfil: PerfilAcessibilidade
+) -> list[tuple[float, float]] | None:
+    """Origem e destino que o ORS consegue ligar, depois de um `sem_rota`.
+
+    O ORS prende o ponto à via mais próxima, que pode ser uma calçada solta, sem ligação com
+    o resto da malha: aí nenhum nível de inclinação resolve. Devolve `coords` se o problema é
+    só a exigência; senão, a versão com uma das pontas deslocada `_DESLOCAMENTO_M` que dá a
+    rota mais curta; `None` se nenhuma liga."""
+
+    def distancia(tentativa: list[tuple[float, float]]) -> float | None:
+        try:
+            resposta = cliente.rota(
+                tentativa,
+                restricoes=_restricoes("any", perfil),
+                evitar_degraus=perfil.evitar_degraus,
+                avoid_polygons=None,
+            )
+        except OrsErro:
+            return None
+        return resposta["features"][0]["properties"]["summary"]["distance"]
+
+    if distancia(coords) is not None:
+        return coords
+
+    origem, destino = coords
+    m = _DESLOCAMENTO_M
+    desvios = [(0, m), (m, 0), (0, -m), (-m, 0)]
+    tentativas = [[_deslocar(origem, *d), destino] for d in desvios]
+    tentativas += [[origem, _deslocar(destino, *d)] for d in desvios]
+    with ThreadPoolExecutor(max_workers=4) as executor:
+        distancias = list(executor.map(distancia, tentativas))
+    ligadas = [(d, i) for i, d in enumerate(distancias) if d is not None]
+    return tentativas[min(ligadas)[1]] if ligadas else None
 
 
 def _linha_da_resposta(resposta: dict[str, Any]) -> LineString:
@@ -269,6 +323,28 @@ def _mensagem_exigencia_relaxada(pedido: int | str, atendido: int | str) -> str:
     )
 
 
+def _avisos_ponto_ajustado(
+    pedidas: list[tuple[float, float]], usadas: list[tuple[float, float]], linha: LineString
+) -> list[Aviso]:
+    """Um aviso por ponta deslocada, com a distância até onde a rota de fato começa ou termina."""
+    avisos: list[Aviso] = []
+    pontas = (("partida", "começa", 0), ("chegada", "termina", -1))
+    for nome, verbo, i in pontas:
+        if pedidas[i] == usadas[i]:
+            continue
+        metros = _distancia_pontos_m(pedidas[i], linha.coords[i])
+        avisos.append(
+            Aviso(
+                tipo="ponto_ajustado",
+                mensagem=(
+                    f"Não achamos caminho acessível a partir do ponto exato de {nome}. A rota "
+                    f"{verbo} a cerca de {metros:.0f} m dele, e esse trecho não foi avaliado."
+                ),
+            )
+        )
+    return avisos
+
+
 def _passos_acima(passos: list[Passo], limite: int) -> list[Passo]:
     return [p for p in passos if p.declividade_pct is not None and p.declividade_pct > limite]
 
@@ -303,9 +379,13 @@ def calcular(db: Session, entrada: RotaIn, cliente: OrsClient, agora: datetime) 
     nivel_atendido: int | str | None = None
     erro_ors_motivo: OrsErro | None = None
 
-    for nivel in _niveis_a_partir(pedido):
+    coords_usadas = coords
+    niveis = list(_niveis_a_partir(pedido))
+    alcance_conferido = False
+    while niveis:
+        nivel = niveis.pop(0)
         try:
-            resultado_ors = _tentar_nivel(db, cliente, coords, perfil, nivel)
+            resultado_ors = _tentar_nivel(db, cliente, coords_usadas, perfil, nivel)
         except _OrsIndisponivel as falha:
             erro_ors_motivo = falha.erro
             resultado_ors = None
@@ -313,6 +393,14 @@ def calcular(db: Session, entrada: RotaIn, cliente: OrsClient, agora: datetime) 
         if resultado_ors is not None:
             nivel_atendido = nivel
             break
+        if not alcance_conferido:
+            alcance_conferido = True
+            alcancaveis = _coords_alcancaveis(cliente, coords, perfil)
+            if alcancaveis is None:
+                break  # nenhum nível ligaria estes pontos
+            if alcancaveis != coords:
+                coords_usadas = alcancaveis
+                niveis.insert(0, nivel)
 
     avisos: list[Aviso] = []
 
@@ -323,6 +411,7 @@ def calcular(db: Session, entrada: RotaIn, cliente: OrsClient, agora: datetime) 
         barreiras_dificulta = resultado_ors.barreiras_dificulta
         linha_final = resultado_ors.linha
         corredor_final = resultado_ors.corredor
+        avisos.extend(_avisos_ponto_ajustado(coords, coords_usadas, linha_final))
     else:
         rota_bruta = rota_pgrouting(db, entrada.origem, entrada.destino)
         if rota_bruta is None:

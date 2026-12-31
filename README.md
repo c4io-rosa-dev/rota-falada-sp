@@ -54,6 +54,10 @@ pgRouting quando o ORS não acha rota ou a cota estoura. Para rodar contra o ORS
 4. Cota do ORS (`x-ratelimit-remaining`/`x-ratelimit-reset` da última chamada) aparece em
    `GET /health` como `ors_cota_restante`/`ors_cota_reset`; `modo_fixtures` diz se o
    backend está servindo fixtures.
+5. Se a última chamada ao ORS falhou, `/health` traz `status: "degradado"` e `ors: "falhando"`,
+   com o motivo em `ors_erro`/`ors_erro_http`/`ors_erro_em`. O código HTTP continua 200 de
+   propósito (o Render reinicia o serviço se o health check falhar). Depois de um reinício,
+   `ors` fica `"sem_uso"` até a primeira rota.
 
 Para regravar as fixtures de `backend/app/fixtures/ors/` com respostas reais (com uma
 chave válida no `.env`, venv do backend ativado, a partir de `backend/`):

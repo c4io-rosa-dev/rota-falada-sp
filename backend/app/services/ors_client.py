@@ -11,7 +11,7 @@ import json
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal
 
 import httpx
 
@@ -32,7 +32,7 @@ _MENSAGENS_ERRO = {
 
 @dataclass
 class EstadoCota:
-    """Estado mutável e compartilhado da cota do ORS.
+    """Estado mutável e compartilhado do ORS: cota e resultado da última chamada.
 
     Atualizado a cada resposta do ORS e lido pelo endpoint /health.
     """
@@ -40,6 +40,20 @@ class EstadoCota:
     restante: int | None = None
     reset_em: datetime | None = None
     atualizado_em: datetime | None = None
+    situacao: Literal["sem_uso", "ok", "falhando"] = "sem_uso"
+    erro: str | None = None
+    erro_http: int | None = None
+    erro_em: datetime | None = None
+
+    def registrar_sucesso(self) -> None:
+        self.situacao = "ok"
+        self.erro = self.erro_http = self.erro_em = None
+
+    def registrar_falha(self, codigo: str, http: int | None) -> None:
+        self.situacao = "falhando"
+        self.erro = codigo
+        self.erro_http = http
+        self.erro_em = datetime.now(UTC)
 
 
 class OrsErro(Exception):
@@ -82,6 +96,9 @@ class OrsClient:
         x-ratelimit-remaining/x-ratelimit-reset (quando presentes na resposta).
         Mapeia: 403->cota_diaria, 429->cota_minuto, 404 com error.code 2009/2010 -> sem_rota,
         400/406 -> entrada_invalida, timeout/5xx -> indisponivel.
+
+        O resultado também fica em self.estado, para o /health. entrada_invalida não
+        muda a situação: um pedido ruim isolado não diz nada sobre a saúde do serviço.
         """
         opcoes: dict[str, Any] = {"profile_params": {"restrictions": restricoes}}
         if evitar_degraus:
@@ -103,13 +120,26 @@ class OrsClient:
 
         try:
             resposta = httpx.post(url, json=corpo, headers=cabecalhos, timeout=self.timeout_s)
-        except httpx.TimeoutException as exc:
-            raise OrsErro("indisponivel") from exc
-        except httpx.HTTPError as exc:
+        except httpx.HTTPError as exc:  # inclui timeout
+            self.estado.registrar_falha("indisponivel", None)
             raise OrsErro("indisponivel") from exc
 
         self._atualizar_cota(resposta.headers)
 
+        try:
+            rota = self._interpretar(resposta)
+        except OrsErro as erro:
+            if erro.codigo == "sem_rota":
+                self.estado.registrar_sucesso()
+            elif erro.codigo != "entrada_invalida":
+                self.estado.registrar_falha(erro.codigo, resposta.status_code)
+            raise
+        self.estado.registrar_sucesso()
+        return rota
+
+    @staticmethod
+    def _interpretar(resposta: httpx.Response) -> dict:
+        """Corpo da rota em caso de 200; senão, o OrsErro correspondente ao status."""
         if resposta.status_code == 200:
             return resposta.json()
         if resposta.status_code == 403:
