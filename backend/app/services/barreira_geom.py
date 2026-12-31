@@ -216,12 +216,12 @@ def poligonos_para_evitar(
     return mapping(multipoligono_4326)
 
 
-_SQL_HASH_COLABORATIVAS = text(
-    "SELECT count(*), max(atualizado_em) FROM barreira_colaborativa "
-    "WHERE ST_Intersects(geom, ST_SetSRID(ST_GeomFromText(:corredor_wkt), 4326))"
-)
-_SQL_HASH_OFICIAIS = text(
-    "SELECT count(*) FROM barreira_oficial "
+# uma consulta só: cada ida ao banco custa ~0,2 s em produção
+_SQL_HASH = text(
+    "SELECT count(*), max(atualizado_em), "
+    "(SELECT count(*) FROM barreira_oficial "
+    "WHERE ST_Intersects(geom, ST_SetSRID(ST_GeomFromText(:corredor_wkt), 4326))) "
+    "FROM barreira_colaborativa "
     "WHERE ST_Intersects(geom, ST_SetSRID(ST_GeomFromText(:corredor_wkt), 4326))"
 )
 
@@ -232,10 +232,9 @@ def hash_barreiras(db: Session, corredor_4326: Polygon) -> str:
     invalidar quando qualquer barreira no corredor muda (inserção, validação,
     expiração etc.), sem precisar reclassificar severidade aqui."""
     wkt = corredor_4326.wkt
-    n_colaborativas, ultima_atualizacao = db.execute(
-        _SQL_HASH_COLABORATIVAS, {"corredor_wkt": wkt}
+    n_colaborativas, ultima_atualizacao, n_oficiais = db.execute(
+        _SQL_HASH, {"corredor_wkt": wkt}
     ).one()
-    (n_oficiais,) = db.execute(_SQL_HASH_OFICIAIS, {"corredor_wkt": wkt}).one()
 
     material = (
         f"{n_colaborativas}|"

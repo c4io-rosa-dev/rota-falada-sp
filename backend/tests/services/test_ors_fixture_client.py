@@ -57,7 +57,7 @@ def _feature_generica() -> dict:
 def _cliente(diretorio: Path) -> OrsFixtureClient:
     return OrsFixtureClient(
         chave="",
-        base_url="https://api.openrouteservice.org",
+        base_url="https://api.heigit.org/openrouteservice",
         timeout_s=15.0,
         estado=EstadoCota(),
         diretorio_fixtures=diretorio,

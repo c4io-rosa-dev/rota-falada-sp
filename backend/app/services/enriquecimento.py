@@ -112,9 +112,12 @@ def _pct_da_classe_steepness(classe: int) -> float | None:
 
 _SQL_VIAS_MAIS_PROXIMAS = text(
     """
-    SELECT v.id, v.is_degrau, v.kerb_transponivel, v.data_referencia, v.fonte_chave
-    FROM unnest(CAST(:lngs AS double precision[]), CAST(:lats AS double precision[]))
-        WITH ORDINALITY AS p(lng, lat, i)
+    SELECT p.passo, v.id, v.is_degrau, v.kerb_transponivel, v.data_referencia, v.fonte_chave
+    FROM unnest(
+        CAST(:passos AS integer[]),
+        CAST(:lngs AS double precision[]),
+        CAST(:lats AS double precision[])
+    ) WITH ORDINALITY AS p(passo, lng, lat, i)
     CROSS JOIN LATERAL (
         SELECT via.id, via.is_degrau, via.kerb_transponivel, via.data_referencia,
                f.chave AS fonte_chave
@@ -136,7 +139,8 @@ _SQL_VIAS_MAIS_PROXIMAS = text(
 
 _SQL_CONFLACAO = text(
     """
-    SELECT c.largura_min_m, c.largura_medida, c.declividade_max_pct, c.declividade_medida,
+    SELECT cv.via_id, c.largura_min_m, c.largura_medida,
+           c.declividade_max_pct, c.declividade_medida,
            c.data_referencia, f.chave AS fonte_chave
     FROM conflacao_via_calcada cv
     JOIN calcada_sp c ON c.id = cv.calcada_id
@@ -156,26 +160,43 @@ def _pontos_do_passo(geometria) -> list[Point]:
     ]
 
 
-def _vias_mais_proximas(db: Session, pontos: list[Point]) -> list[dict]:
-    """A via mais próxima de cada ponto, a até `_RAIO_VIA_M`, sem repetir."""
+def _vias_por_passo(db: Session, pontos_por_passo: list[list[Point]]) -> list[list[dict]]:
+    """Para cada passo, a via mais próxima de cada ponto dele, a até `_RAIO_VIA_M`, sem repetir.
+
+    Uma consulta para a rota inteira: banco e servidor ficam em regiões diferentes (~0,2 s por
+    ida e volta), e uma consulta por passo somava vários segundos."""
+    pontos = [(i, ponto) for i, do_passo in enumerate(pontos_por_passo) for ponto in do_passo]
     linhas = (
         db.execute(
             _SQL_VIAS_MAIS_PROXIMAS,
             {
-                "lngs": [ponto.x for ponto in pontos],
-                "lats": [ponto.y for ponto in pontos],
+                "passos": [i for i, _ in pontos],
+                "lngs": [ponto.x for _, ponto in pontos],
+                "lats": [ponto.y for _, ponto in pontos],
                 "raio_m": _RAIO_VIA_M,
             },
         )
         .mappings()
         .all()
     )
-    return list({linha["id"]: dict(linha) for linha in linhas}.values())
+    por_passo: list[dict[int, dict]] = [{} for _ in pontos_por_passo]
+    for linha in linhas:
+        por_passo[linha["passo"]][linha["id"]] = dict(linha)
+    return [list(vias.values()) for vias in por_passo]
 
 
-def _conflacoes_das_vias(db: Session, via_ids: list[int]) -> list[dict]:
-    linhas = db.execute(_SQL_CONFLACAO, {"via_ids": via_ids}).mappings().all()
-    return [dict(linha) for linha in linhas]
+def _vias_mais_proximas(db: Session, pontos: list[Point]) -> list[dict]:
+    """`_vias_por_passo` para um passo só."""
+    return _vias_por_passo(db, [pontos])[0]
+
+
+def _conflacoes_por_via(db: Session, via_ids: set[int]) -> dict[int, list[dict]]:
+    if not via_ids:
+        return {}
+    por_via: dict[int, list[dict]] = {}
+    for linha in db.execute(_SQL_CONFLACAO, {"via_ids": sorted(via_ids)}).mappings():
+        por_via.setdefault(linha["via_id"], []).append(dict(linha))
+    return por_via
 
 
 def _kerb_do_passo(vias: list[dict]) -> bool | None:
@@ -227,8 +248,13 @@ def enriquecer_passos(
     aviso_sem_dados_emitido = False
     passos: list[Passo] = []
 
+    vias_por_passo = _vias_por_passo(db, [_pontos_do_passo(b.geometria) for b in passos_brutos])
+    conflacoes_por_via = _conflacoes_por_via(
+        db, {via["id"] for vias in vias_por_passo for via in vias}
+    )
+
     for indice, bruto in enumerate(passos_brutos):
-        vias = _vias_mais_proximas(db, _pontos_do_passo(bruto.geometria))
+        vias = vias_por_passo[indice]
 
         if vias:
             fontes.update(via["fonte_chave"] for via in vias)
@@ -245,7 +271,7 @@ def enriquecer_passos(
             is_degrau = bruto.is_degrau
             kerb_transponivel = bruto.kerb_transponivel
 
-        conflacoes = _conflacoes_das_vias(db, [via["id"] for via in vias]) if vias else []
+        conflacoes = [c for via in vias for c in conflacoes_por_via.get(via["id"], [])]
         fontes.update(conflacao["fonte_chave"] for conflacao in conflacoes)
         # regra inegociável: largura_medida=False ⇒ largura_m=None, mesmo que
         # largura_min_m valha 0 (GeoSampa: zero é ausência).

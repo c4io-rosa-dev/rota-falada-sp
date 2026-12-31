@@ -58,6 +58,7 @@ class Aviso(BaseModel):
         "trecho_sem_dados",
         "trecho_ingreme",
         "motor_fallback",
+        "ponto_ajustado",
     ]
     mensagem: str
 

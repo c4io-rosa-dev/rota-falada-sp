@@ -14,7 +14,7 @@ from app.services.ors_client import (
     criar_cliente,
 )
 
-URL_ORS = "https://api.openrouteservice.org/v2/directions/wheelchair/geojson"
+URL_ORS = "https://api.heigit.org/openrouteservice/v2/directions/wheelchair/geojson"
 
 COORDS = [(-46.63331, -23.55052), (-46.63200, -23.54900)]
 
@@ -54,7 +54,7 @@ RESPOSTA_OK = {
 def _cliente(**kwargs) -> OrsClient:
     padrao = dict(
         chave="chave-teste",
-        base_url="https://api.openrouteservice.org",
+        base_url="https://api.heigit.org/openrouteservice",
         timeout_s=15.0,
         estado=EstadoCota(),
     )
@@ -281,3 +281,76 @@ def test_criar_cliente_com_chave_e_sem_use_fixtures_devolve_ors_client_real():
     settings = Settings(ors_api_key="alguma-chave", use_fixtures=False)
     cliente = criar_cliente(settings)
     assert type(cliente) is OrsClient
+
+
+# --- situação do ORS exposta em /health ------------------------------------------
+
+
+def _chamar(cliente: OrsClient) -> None:
+    try:
+        cliente.rota(COORDS, restricoes={}, evitar_degraus=True, avoid_polygons=None)
+    except OrsErro:
+        pass
+
+
+def test_endereco_padrao_do_ors_e_o_do_heigit(monkeypatch):
+    monkeypatch.delenv("ORS_BASE_URL", raising=False)
+    assert Settings(_env_file=None).ors_base_url == "https://api.heigit.org/openrouteservice"
+
+
+@respx.mock
+@pytest.mark.parametrize(
+    ("http", "codigo"),
+    [
+        (410, "indisponivel"),
+        (401, "indisponivel"),
+        (500, "indisponivel"),
+        (403, "cota_diaria"),
+        (429, "cota_minuto"),
+    ],
+)
+def test_falha_do_ors_fica_no_estado_com_o_status_http(http, codigo):
+    respx.post(URL_ORS).mock(return_value=httpx.Response(http))
+    cliente = _cliente()
+    _chamar(cliente)
+    assert cliente.estado.situacao == "falhando"
+    assert (cliente.estado.erro, cliente.estado.erro_http) == (codigo, http)
+    assert cliente.estado.erro_em is not None
+
+
+@respx.mock
+def test_timeout_fica_no_estado_sem_status_http():
+    respx.post(URL_ORS).mock(side_effect=httpx.ConnectTimeout("lento"))
+    cliente = _cliente()
+    _chamar(cliente)
+    assert cliente.estado.situacao == "falhando"
+    assert (cliente.estado.erro, cliente.estado.erro_http) == ("indisponivel", None)
+
+
+@respx.mock
+@pytest.mark.parametrize(
+    "resposta",
+    [
+        httpx.Response(200, json=RESPOSTA_OK),
+        httpx.Response(404, json={"error": {"code": 2009}}),
+    ],
+    ids=["rota", "sem_rota"],
+)
+def test_resposta_normal_do_ors_limpa_a_falha(resposta):
+    # "sem rota" também prova que o serviço respondeu
+    respx.post(URL_ORS).mock(return_value=resposta)
+    cliente = _cliente()
+    cliente.estado.registrar_falha("indisponivel", 500)
+    _chamar(cliente)
+    assert cliente.estado.situacao == "ok"
+    assert cliente.estado.erro is None
+
+
+@respx.mock
+def test_entrada_invalida_nao_muda_a_situacao():
+    # um pedido ruim isolado não diz nada sobre a saúde do serviço
+    respx.post(URL_ORS).mock(return_value=httpx.Response(400))
+    cliente = _cliente()
+    cliente.estado.registrar_sucesso()
+    _chamar(cliente)
+    assert cliente.estado.situacao == "ok"

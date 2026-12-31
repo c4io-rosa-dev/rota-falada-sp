@@ -254,7 +254,7 @@ export interface components {
              * Tipo
              * @enum {string}
              */
-            tipo: "exigencia_relaxada" | "barreira_dificulta" | "trecho_sem_dados" | "trecho_ingreme" | "motor_fallback";
+            tipo: "exigencia_relaxada" | "barreira_dificulta" | "trecho_sem_dados" | "trecho_ingreme" | "motor_fallback" | "ponto_ajustado";
             /** Mensagem */
             mensagem: string;
         };
@@ -443,6 +443,17 @@ export interface components {
             banco: "ok" | "indisponivel";
             /** Ultimo Etl */
             ultimo_etl: string | null;
+            /**
+             * Ors
+             * @enum {string}
+             */
+            ors: "ok" | "falhando" | "sem_uso" | "fixtures";
+            /** Ors Erro */
+            ors_erro: string | null;
+            /** Ors Erro Http */
+            ors_erro_http: number | null;
+            /** Ors Erro Em */
+            ors_erro_em: string | null;
             /** Ors Cota Restante */
             ors_cota_restante: number | null;
             /** Ors Cota Reset */

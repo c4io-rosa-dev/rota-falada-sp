@@ -36,7 +36,7 @@ class Settings(BaseSettings):
     use_fixtures: bool = False
     sptrans_token: str | None = None
     ors_api_key: str | None = None
-    ors_base_url: str = "https://api.openrouteservice.org"
+    ors_base_url: str = "https://api.heigit.org/openrouteservice"
     ors_timeout_s: float = 15.0
 
     # URL do projeto Supabase (pública); habilita o login. Sem ela, rotas com login dão 503.

@@ -27,12 +27,22 @@ def health(request: Request, db: Session = Depends(get_db)) -> HealthOut:  # noq
     # ver main.create_app e routers/rotas.py): o EstadoCota que ele carrega
     # já reflete os headers x-ratelimit-* da última chamada real ao ORS.
     cliente_ors = request.app.state.cliente_ors
+    estado_ors = cliente_ors.estado
+    modo_fixtures = isinstance(cliente_ors, OrsFixtureClient)
+    ors = "fixtures" if modo_fixtures else estado_ors.situacao
+
+    # sempre HTTP 200: o Render reinicia o serviço se o health check falhar, e
+    # reiniciar não conserta o ORS (as rotas seguem no roteamento de reserva).
     return HealthOut(
-        status="ok" if banco == "ok" else "degradado",
+        status="ok" if banco == "ok" and ors != "falhando" else "degradado",
         versao=VERSAO,
         banco=banco,
         ultimo_etl=ultimo_etl,
-        ors_cota_restante=cliente_ors.estado.restante,
-        ors_cota_reset=cliente_ors.estado.reset_em,
-        modo_fixtures=isinstance(cliente_ors, OrsFixtureClient),
+        ors=ors,
+        ors_erro=estado_ors.erro,
+        ors_erro_http=estado_ors.erro_http,
+        ors_erro_em=estado_ors.erro_em,
+        ors_cota_restante=estado_ors.restante,
+        ors_cota_reset=estado_ors.reset_em,
+        modo_fixtures=modo_fixtures,
     )
