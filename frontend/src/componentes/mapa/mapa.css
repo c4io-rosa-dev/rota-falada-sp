@@ -68,6 +68,33 @@
   border: 2px solid var(--tinta);
 }
 
+/* obstáculo: o número da lista. Cheio bloqueia, contínuo dificulta, tracejado não muda a rota */
+.mapa__obstaculo {
+  display: grid;
+  place-items: center;
+  color: var(--tinta);
+  background: var(--placa);
+  border: 2px solid var(--tinta);
+  font-size: var(--t-1);
+  font-weight: 800;
+  line-height: 1;
+}
+
+.mapa__obstaculo--intransponivel {
+  color: var(--placa);
+  background: var(--tinta);
+}
+
+.mapa__obstaculo--pendente,
+.mapa__obstaculo--informativo {
+  border-style: dashed;
+}
+
+.mapa__obstaculo--ativo {
+  outline: 3px solid var(--oxido);
+  outline-offset: 1px;
+}
+
 /* sobre o mapa, como a política de tiles pede; fora do role="img", legível por leitor de tela */
 .mapa__atribuicao {
   position: absolute;

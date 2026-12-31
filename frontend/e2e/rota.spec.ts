@@ -65,6 +65,40 @@ for (const esquema of ['light', 'dark'] as const) {
   })
 }
 
+for (const [esquema, viewport] of [
+  ['light', { width: 1280, height: 800 }],
+  ['dark', { width: 320, height: 640 }],
+] as const) {
+  test(`obstáculos: marcadores reais e centralizar pela lista (${esquema}, ${viewport.width} px)`, async ({ page }, info) => {
+    await page.setViewportSize(viewport)
+    await page.emulateMedia({ colorScheme: esquema })
+    await simular(page)
+    await page.goto('/rota')
+    await escolherPorTeclado(page)
+    await page.getByRole('button', { name: 'Calcular rota' }).click()
+    const secao = page.getByRole('region', { name: 'Obstáculos perto do caminho' })
+    await expect(secao.getByRole('listitem')).toHaveCount(3)
+    await page.getByRole('button', { name: 'Mostrar mapa' }).click()
+    const mapa = page.getByRole('img', { name: /Mapa ilustrativo da rota/ })
+    await expect(mapa.locator('.mapa__obstaculo')).toHaveText(['1', '2', '3'])
+    await expect(mapa.locator('a, button, [tabindex]:not([tabindex="-1"])')).toHaveCount(0)
+    await page.locator('.mapa-rota').screenshot({ path: info.outputPath('inteiro.png') })
+
+    await secao.getByRole('button', { name: /^Ver no mapa: Obstáculo 1/ }).click()
+    await expect(page.locator('.mapa-rota__obstaculo')).toBeFocused()
+    // centralizado: o marcador 1 fica no meio do mapa
+    const m = (await mapa.boundingBox())!
+    const o = (await mapa.locator('.mapa__obstaculo--ativo').boundingBox())!
+    expect(Math.abs(o.x + o.width / 2 - (m.x + m.width / 2))).toBeLessThan(5)
+    expect(Math.abs(o.y + o.height / 2 - (m.y + m.height / 2))).toBeLessThan(5)
+    await page.locator('.mapa-rota').screenshot({ path: info.outputPath('selecionado.png') })
+    await secao.screenshot({ path: info.outputPath('lista.png') })
+    await semViolacoes(page, 'obstáculo no mapa')
+    await semRolagemHorizontal(page, 'obstáculo no mapa')
+    await alvosDe44(page, 'obstáculo no mapa')
+  })
+}
+
 test.describe('reflow e alvos', () => {
   for (const [nome, viewport] of [
     ['celular de 320 px', { width: 320, height: 640 }],
