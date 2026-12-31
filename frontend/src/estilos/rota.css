@@ -202,6 +202,54 @@ h2.resultado__titulo.letreiro {
   margin: 0;
 }
 
+.mapa-rota__obstaculo {
+  margin: 0;
+  max-width: 68ch;
+}
+
+.obstaculos {
+  display: grid;
+  gap: var(--e-2);
+  min-width: 0;
+  justify-items: start;
+}
+
+.obstaculos p {
+  margin: 0;
+  max-width: 68ch;
+}
+
+.obstaculos__lista {
+  list-style: none;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  border-top: 1px solid var(--junta-forte);
+}
+
+.obstaculos__lista li {
+  padding: var(--e-2) 0;
+  border-bottom: 1px solid var(--junta);
+}
+
+.obstaculos__lista h4 {
+  margin: 0 0 var(--e-1);
+  font-size: var(--t-2);
+}
+
+/* a frase começa pela distância, em minúscula no texto falado */
+.obstaculos__lista p::first-letter {
+  text-transform: uppercase;
+}
+
+.obstaculos__acoes {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--e-1) var(--e-3);
+  margin-top: var(--e-1);
+}
+
 .placa-passo__acoes {
   grid-column: 2;
   display: flex;

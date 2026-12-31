@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 from typing import Annotated, Any, Literal
 
 from pydantic import AfterValidator, BaseModel, Field, StringConstraints, field_validator
@@ -68,6 +68,34 @@ class BarreiraOut(BaseModel):
     ultima_confirmacao_em: datetime | None
     foto_url: str | None
     foto_descricao: str | None
+
+
+# a região de São Paulo: fora dela a projeção métrica (EPSG:31983) não vale
+PontoDoCaminho = tuple[
+    Annotated[float, Field(ge=-48, le=-45)],
+    Annotated[float, Field(ge=-25, le=-22)],
+]
+
+
+class CaminhoIn(BaseModel):
+    """O caminho vai no corpo, nunca na URL: trajeto não pode ficar em log de acesso (LGPD)."""
+
+    # [lon, lat], a ordem do GeoJSON que `POST /api/rotas` devolve
+    coordenadas: list[PontoDoCaminho] = Field(min_length=2, max_length=10_000)
+
+
+class ObstaculoOut(BaseModel):
+    """Um obstáculo perto do caminho, com o mesmo critério do roteamento."""
+
+    id: int
+    origem: Literal["oficial", "colaborativa"]
+    categoria: str
+    efeito: Literal["intransponivel", "dificulta", "pendente", "informativo"]
+    lat: float
+    lon: float
+    distancia_m: float
+    confirmacoes: int | None
+    data_referencia: date | None
 
 
 class VotoIn(BaseModel):

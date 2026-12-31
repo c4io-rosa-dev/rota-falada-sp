@@ -141,6 +141,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/barreiras/caminho": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * No Caminho
+         * @description Só leitura; é POST para o trajeto não ir na URL.
+         */
+        post: operations["no_caminho_api_barreiras_caminho_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/barreiras/{barreira_id}/voto": {
         parameters: {
             query?: never;
@@ -342,6 +362,17 @@ export interface components {
             /** Descricao */
             descricao: string;
         };
+        /**
+         * CaminhoIn
+         * @description O caminho vai no corpo, nunca na URL: trajeto não pode ficar em log de acesso (LGPD).
+         */
+        CaminhoIn: {
+            /** Coordenadas */
+            coordenadas: [
+                number,
+                number
+            ][];
+        };
         /** Coordenada */
         Coordenada: {
             /** Lat */
@@ -460,6 +491,36 @@ export interface components {
             ors_cota_reset: string | null;
             /** Modo Fixtures */
             modo_fixtures: boolean;
+        };
+        /**
+         * ObstaculoOut
+         * @description Um obstáculo perto do caminho, com o mesmo critério do roteamento.
+         */
+        ObstaculoOut: {
+            /** Id */
+            id: number;
+            /**
+             * Origem
+             * @enum {string}
+             */
+            origem: "oficial" | "colaborativa";
+            /** Categoria */
+            categoria: string;
+            /**
+             * Efeito
+             * @enum {string}
+             */
+            efeito: "intransponivel" | "dificulta" | "pendente" | "informativo";
+            /** Lat */
+            lat: number;
+            /** Lon */
+            lon: number;
+            /** Distancia M */
+            distancia_m: number;
+            /** Confirmacoes */
+            confirmacoes: number | null;
+            /** Data Referencia */
+            data_referencia: string | null;
         };
         /** Passo */
         Passo: {
@@ -876,6 +937,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["BarreiraOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    no_caminho_api_barreiras_caminho_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CaminhoIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ObstaculoOut"][];
                 };
             };
             /** @description Validation Error */

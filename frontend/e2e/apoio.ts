@@ -58,6 +58,12 @@ export const BARREIRA = {
   foto_descricao: null,
 }
 
+export const OBSTACULOS = [
+  { id: 5, origem: 'colaborativa', categoria: 'escada', efeito: 'intransponivel', lat: -23.5905, lon: -46.6352, distancia_m: 41.2, confirmacoes: 2, data_referencia: '2026-11-03' },
+  { id: 9, origem: 'oficial', categoria: 'calcada_danificada', efeito: 'dificulta', lat: -23.592, lon: -46.637, distancia_m: 1, confirmacoes: null, data_referencia: '2026-10-12' },
+  { id: 6, origem: 'colaborativa', categoria: 'buraco', efeito: 'pendente', lat: -23.594, lon: -46.6385, distancia_m: 30, confirmacoes: 0, data_referencia: '2026-11-03' },
+]
+
 const CORS = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*' }
 
 function json(route: Route, corpo: unknown, status = 200) {
@@ -75,6 +81,7 @@ export async function simular(page: Page, extras: Rotas = {}) {
     'POST /api/rotas': (r) => json(r, ROTA),
     'GET /api/fontes': (r) => json(r, []),
     'GET /api/barreiras': (r) => json(r, [BARREIRA]),
+    'POST /api/barreiras/caminho': (r) => json(r, OBSTACULOS),
     'GET /api/barreiras/5': (r) => json(r, BARREIRA),
     ...extras,
   }

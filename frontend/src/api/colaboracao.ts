@@ -1,8 +1,10 @@
 import type { components } from './types.gen'
+import type { PontoLatLng } from '../dados/rotaGeo'
 import { pedir } from './http'
 
 export type Barreira = components['schemas']['BarreiraOut']
 export type BarreiraIn = components['schemas']['BarreiraIn']
+export type Obstaculo = components['schemas']['ObstaculoOut']
 export type Voto = components['schemas']['VotoIn']['voto']
 export type StatusBarreira = components['schemas']['BarreiraOut']['status']
 export type Evento = components['schemas']['EventoOut']
@@ -13,6 +15,11 @@ const TEMPO_FOTO_MS = 60_000
 /** Único módulo que anexa token. As leituras públicas seguem sem ele. */
 export function listarProximas(lat: number, lon: number, raio_m: number, sinal?: AbortSignal): Promise<Barreira[]> {
   return pedir('/api/barreiras', { consulta: { lat, lon, raio_m }, sinal })
+}
+
+/** O trajeto vai no corpo, nunca na URL, e sem token: rota não se liga a uma conta (LGPD). */
+export function obstaculosNoCaminho(linha: PontoLatLng[], sinal?: AbortSignal): Promise<Obstaculo[]> {
+  return pedir('/api/barreiras/caminho', { metodo: 'POST', corpo: { coordenadas: linha.map(([lat, lon]) => [lon, lat]) }, sinal })
 }
 
 export function obterBarreira(id: number, sinal?: AbortSignal): Promise<Barreira> {

@@ -2,6 +2,7 @@ import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
 import { useEffect, useImperativeHandle, useRef, type Ref } from 'react'
 import type { RotaOut } from '../../api/client'
+import type { Obstaculo } from '../../api/colaboracao'
 import { linhaDoGeoJson, type PontoLatLng } from '../../dados/rotaGeo'
 import { DESENHOS, type NomePictograma } from '../pictogramas'
 import './mapa.css'
@@ -24,6 +25,10 @@ type Props = {
   rodadaPasso: number
   /** Passo em leitura em voz alta: só troca o destaque, nunca move o mapa. */
   passoEmLeitura: number | null
+  obstaculos: Obstaculo[] | null
+  /** Número, a partir de 1, do obstáculo centralizado e destacado. */
+  obstaculoSelecionado: number | null
+  rodadaObstaculo: number
   aoFalharTiles: () => void
   aoMudarZoom: (noMinimo: boolean, noMaximo: boolean) => void
 }
@@ -41,7 +46,32 @@ function iconeDe(nome: NomePictograma): L.DivIcon {
   })
 }
 
-export default function MapaLeaflet({ ref, rota, descricao, passoSelecionado, rodadaPasso, passoEmLeitura, aoFalharTiles, aoMudarZoom }: Props) {
+/** O corredor de 100 m em volta do obstáculo cabe na altura mínima do mapa: a linha da rota aparece junto. */
+const ZOOM_OBSTACULO = 17
+
+/** Só o número: categoria e efeito estão na lista. O material diz o efeito; o óxido, o selecionado. */
+function iconeObstaculo(numero: number, efeito: Obstaculo['efeito'], ativo: boolean): L.DivIcon {
+  return L.divIcon({
+    className: `mapa__obstaculo mapa__obstaculo--${efeito}${ativo ? ' mapa__obstaculo--ativo' : ''}`,
+    html: String(numero),
+    iconSize: [28, 28],
+    iconAnchor: [14, 14],
+  })
+}
+
+export default function MapaLeaflet({
+  ref,
+  rota,
+  descricao,
+  passoSelecionado,
+  rodadaPasso,
+  passoEmLeitura,
+  obstaculos,
+  obstaculoSelecionado,
+  rodadaObstaculo,
+  aoFalharTiles,
+  aoMudarZoom,
+}: Props) {
   const contêiner = useRef<HTMLDivElement>(null)
   const mapaRef = useRef<L.Map | null>(null)
   const tilesRef = useRef<L.TileLayer | null>(null)
@@ -123,6 +153,31 @@ export default function MapaLeaflet({ ref, rota, descricao, passoSelecionado, ro
     const trecho = passo ? linhaDoGeoJson(passo.geometria) : null
     if (trecho) mapaRef.current?.fitBounds(trecho, { animate: false, padding: [48, 48], maxZoom: 18 })
   }, [rota, passoSelecionado, rodadaPasso])
+
+  // atrás da origem e do destino; o selecionado, na frente de todos
+  useEffect(() => {
+    const mapa = mapaRef.current
+    if (!mapa || !obstaculos) return
+    const camada = L.layerGroup(
+      obstaculos.map((o, i) => {
+        const ativo = i + 1 === obstaculoSelecionado
+        return L.marker([o.lat, o.lon], {
+          icon: iconeObstaculo(i + 1, o.efeito, ativo),
+          keyboard: false,
+          interactive: false,
+          zIndexOffset: ativo ? 10_000 : -10_000,
+        })
+      }),
+    ).addTo(mapa)
+    return () => {
+      camada.remove()
+    }
+  }, [rota, obstaculos, obstaculoSelecionado])
+
+  useEffect(() => {
+    const o = obstaculoSelecionado === null ? null : obstaculos?.[obstaculoSelecionado - 1]
+    if (o) mapaRef.current?.setView([o.lat, o.lon], ZOOM_OBSTACULO, { animate: false })
+  }, [rota, obstaculos, obstaculoSelecionado, rodadaObstaculo])
 
   return <div ref={contêiner} className="mapa__leaflet" />
 }

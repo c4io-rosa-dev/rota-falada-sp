@@ -1,6 +1,8 @@
 import { Fragment, useEffect, useMemo, useState, type RefObject } from 'react'
 import { Link } from 'react-router'
 import type { RotaOut } from '../api/client'
+import { obstaculosNoCaminho } from '../api/colaboracao'
+import { useConsulta } from '../api/useConsulta'
 import { alertasDaRota, falasDaRota, textoExigenciaDaRota, type Exigencia } from '../dados/narrador'
 import { nomesDasFontes, textoMotor, textoSobreARota } from '../dados/passo'
 import { linhaDoGeoJson } from '../dados/rotaGeo'
@@ -10,6 +12,7 @@ import { FichaRota } from './FichaRota'
 import { levarAoPasso, tirarPassoDeRetorno } from '../dados/retornoPasso'
 import { LinkPasso } from './LinkPasso'
 import { MapaRota } from './mapa/MapaRota'
+import { ObstaculosDaRota } from './ObstaculosDaRota'
 import { Placa } from './Placa'
 import { TabelaPassos } from './TabelaPassos'
 
@@ -29,7 +32,10 @@ export function ResultadoRota({ rota, origem, destino, exigenciaPedida, calculad
   const [passoAtivo, setPassoAtivo] = useState<number | null>(null)
   const [mapaAberto, setMapaAberto] = useState(false)
   const [noMapa, setNoMapa] = useState<{ ordem: number; rodada: number } | null>(null)
-  const temMapa = linhaDoGeoJson(rota.geometria) !== null
+  const [obstaculoNoMapa, setObstaculoNoMapa] = useState<{ numero: number; rodada: number } | null>(null)
+  const linha = useMemo(() => linhaDoGeoJson(rota.geometria), [rota])
+  const temMapa = linha !== null
+  const obstaculos = useConsulta(temMapa ? calculadaEm : null, (sinal) => obstaculosNoCaminho(linha!, sinal))
   const alertas = useMemo(() => alertasDaRota(rota, exigenciaPedida), [rota, exigenciaPedida])
   const falas = useMemo(() => falasDaRota(rota, exigenciaPedida), [rota, exigenciaPedida])
 
@@ -124,8 +130,14 @@ export function ResultadoRota({ rota, origem, destino, exigenciaPedida, calculad
             aberto={mapaAberto}
             aoAlternar={(aberto) => {
               setMapaAberto(aberto)
-              if (!aberto) setNoMapa(null)
+              if (!aberto) {
+                setNoMapa(null)
+                setObstaculoNoMapa(null)
+              }
             }}
+            obstaculos={obstaculos.dados}
+            obstaculoSelecionado={obstaculoNoMapa?.numero ?? null}
+            rodadaObstaculo={obstaculoNoMapa?.rodada ?? 0}
             passoSelecionado={noMapa?.ordem ?? null}
             rodadaPasso={noMapa?.rodada ?? 0}
             passoEmLeitura={passoAtivo}
@@ -139,10 +151,35 @@ export function ResultadoRota({ rota, origem, destino, exigenciaPedida, calculad
         passoAtivo={passoAtivo}
         rotulo={`Os ${rota.passos.length} passos da rota`}
         pedido={exigenciaPedida}
-        aoVerNoMapa={mapaAberto ? (ordem) => setNoMapa((a) => ({ ordem, rodada: (a?.rodada ?? 0) + 1 })) : undefined}
+        aoVerNoMapa={
+          mapaAberto
+            ? (ordem) => {
+                setObstaculoNoMapa(null)
+                setNoMapa((a) => ({ ordem, rodada: (a?.rodada ?? 0) + 1 }))
+              }
+            : undefined
+        }
         passoNoMapa={noMapa?.ordem ?? null}
         comBarreiras
       />
+
+      {temMapa && (
+        <ObstaculosDaRota
+          key={calculadaEm}
+          obstaculos={obstaculos.dados}
+          erro={obstaculos.erro}
+          aoTentarDeNovo={obstaculos.recarregar}
+          aoVerNoMapa={
+            mapaAberto
+              ? (numero) => {
+                  setNoMapa(null)
+                  setObstaculoNoMapa((a) => ({ numero, rodada: (a?.rodada ?? 0) + 1 }))
+                }
+              : undefined
+          }
+          numeroNoMapa={obstaculoNoMapa?.numero ?? null}
+        />
+      )}
     </section>
   )
 }

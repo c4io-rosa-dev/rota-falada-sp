@@ -59,13 +59,13 @@ _CATEGORIAS_INTRANSPONIVEIS = ("obstaculo_calcada", "guia_sem_rebaixamento", "bu
 class BarreiraCandidata:
     """Uma barreira (oficial ou colaborativa) dentro do corredor da rota, já
     classificada na severidade efetiva para o roteamento (`intransponivel`
-    vira `avoid_polygons`; `dificulta` vira aviso — nunca `informativo`,
-    fora do escopo desta função)."""
+    vira `avoid_polygons`; `dificulta` vira aviso). `pendente` e `informativo`
+    não mudam a rota: só vêm com `incluir_sem_efeito`, para exibição."""
 
     id: int
     origem: Literal["oficial", "colaborativa"]
     categoria: str
-    severidade: Literal["intransponivel", "dificulta"]
+    severidade: Literal["intransponivel", "dificulta", "pendente", "informativo"]
     geom: Point  # EPSG:4326
     confirmacoes: int | None
     data_referencia: date | None
@@ -100,6 +100,10 @@ _SQL_CANDIDATOS = text(
                     THEN 'intransponivel'
                 WHEN status = 'validada' AND severidade = 'dificulta'
                     THEN 'dificulta'
+                WHEN :incluir_sem_efeito AND status = 'validada' AND severidade = 'informativo'
+                    THEN 'informativo'
+                WHEN :incluir_sem_efeito AND status = 'pendente'
+                    THEN 'pendente'
                 ELSE NULL
             END AS severidade_efetiva,
             geom, confirmacoes, data_referencia
@@ -133,9 +137,13 @@ _SQL_CANDIDATOS = text(
 )
 
 
-def barreiras_no_corredor(db: Session, corredor_4326: Polygon) -> list[BarreiraCandidata]:
+def barreiras_no_corredor(
+    db: Session, corredor_4326: Polygon, *, incluir_sem_efeito: bool = False
+) -> list[BarreiraCandidata]:
     """Barreiras (oficiais e colaborativas) dentro do corredor, já
     classificadas em `intransponivel`/`dificulta` (ver docstring do módulo).
+    `incluir_sem_efeito` traz também as colaborativas `pendente` e
+    `informativo`, que o roteamento nunca pede.
     Usa só `ST_Intersects` — nunca `ST_Intersection`/`ST_Buffer` no banco
     (bug do GEOS desta imagem, ver docstring do módulo)."""
     linhas = (
@@ -144,6 +152,7 @@ def barreiras_no_corredor(db: Session, corredor_4326: Polygon) -> list[BarreiraC
             {
                 "corredor_wkt": corredor_4326.wkt,
                 "categorias_intransponiveis": list(_CATEGORIAS_INTRANSPONIVEIS),
+                "incluir_sem_efeito": incluir_sem_efeito,
             },
         )
         .mappings()

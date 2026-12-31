@@ -345,7 +345,7 @@ describe('página /rota', () => {
 
       await user.click(botao)
       const mapa = await screen.findByRole('img', { name: /Mapa ilustrativo da rota de Rua A, 1 · Vila Mariana até Rua B, 2 · Vila Mariana/ })
-      expect(mapa).toHaveAccessibleName(expect.stringContaining('Tudo o que ele mostra está na lista de passos'))
+      expect(mapa).toHaveAccessibleName(expect.stringContaining('Tudo o que ele mostra está na lista de passos e na lista de obstáculos'))
       expect(botao).toHaveAttribute('aria-pressed', 'true')
       expect(screen.getByRole('link', { name: 'OpenStreetMap' })).toHaveAttribute('href', 'https://www.openstreetmap.org/copyright')
 

@@ -24,8 +24,8 @@ from sqlalchemy.orm import Session
 
 from app.auth import UsuarioAtual, usuario_atual
 from app.db import get_db
-from app.schemas.barreira import BarreiraIn, BarreiraOut, EuOut, VotoIn
-from app.services import barreiras, fotos, votacao
+from app.schemas.barreira import BarreiraIn, BarreiraOut, CaminhoIn, EuOut, ObstaculoOut, VotoIn
+from app.services import barreiras, fotos, obstaculos, votacao
 from app.services.erros import ErroDominio
 from app.services.fotos import TAMANHO_MAX_BYTES, ArmazenamentoFotos
 
@@ -95,6 +95,13 @@ def criar(
     if not criada:
         response.status_code = 200
     return barreira
+
+
+@router.post("/barreiras/caminho", response_model=list[ObstaculoOut])
+def no_caminho(entrada: CaminhoIn, db: Db) -> list[ObstaculoOut]:
+    """Só leitura; é POST para o trajeto não ir na URL."""
+    with transacao(db):
+        return obstaculos.no_caminho(db, entrada.coordenadas)
 
 
 @router.put("/barreiras/{barreira_id}/voto", response_model=BarreiraOut)
